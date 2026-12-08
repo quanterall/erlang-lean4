@@ -11,6 +11,7 @@ hints_test() ->
     ?assertMatch([_], uses(<<"example : nat.succ 0 = 1 := rfl">>)),
     ?assertMatch([_], uses(<<"theorem t (h : A ∧ B) : A := by\n  cases h with a b\n  exact a"/utf8>>)),
     ?assertEqual([], uses(<<"theorem t (n : ℕ) : ∑ i ∈ Finset.range n, i = ∑ i ∈ Finset.range n, i := rfl"/utf8>>)),
+    ?assertEqual([], uses(<<"theorem t (n : ℕ) : n = n := by\n  cases n with\n  | zero => rfl\n  | succ k => rfl"/utf8>>)),
     [#{line := 4}] = lean_check_hints:hints(<<"-- x\n\ntheorem t : True := by\n  assume h\n  trivial"/utf8>>, []).
 
 json_test() ->

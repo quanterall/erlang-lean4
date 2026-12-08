@@ -19,7 +19,7 @@ lean_test_() ->
              {inorder, [{timeout, 300, fun valid/0}, {timeout, 300, fun invalid/0},
                         {timeout, 300, fun r1_goals/0}, {timeout, 900, fun r2_prove/0}, {timeout, 300, fun r3_hints/0},
                         {timeout, 300, fun r4_statement/0}, {timeout, 300, fun r5_isolate/0},
-                        {timeout, 300, fun r7_per_theorem/0}, {timeout, 600, fun r6_http/0}, {timeout, 60, fun r9_status/0},
+                        {timeout, 300, fun r7_per_theorem/0}, {timeout, 600, fun r6_http/0}, {timeout, 900, fun m1_bare/0}, {timeout, 1200, fun m2_context/0}, {timeout, 300, fun m3_fintype/0}, {timeout, 60, fun r9_status/0},
                         {timeout, 300, fun timeout_and_restart/0}]}}
     end.
 
@@ -181,3 +181,45 @@ r9_status() ->
     S = lean_check:status(),
     [?assert(maps:is_key(K, S)) || K <- [checks, valid, invalid, timeout, mean_ms, p95_ms, worker_restarts, since_loaded_ms]],
     ?assert(maps:get(checks, S) > 0).
+
+%%% eagent's findings on 0.2.0 (27 Nov 2026)
+
+%% 1: a bare proposition is named and proved; a statement Lean cannot read ends at once with its errors
+m1_bare() ->
+    V = lean_check:prove(<<"(6000 : ℚ) / 250 = 24"/utf8>>, #{timeout => 300000}),
+    ?assertEqual({valid, <<"lc_prop">>}, {maps:get(status, V), maps:get(named, V)}),
+    V2 = lean_check:prove(<<"theorem lc_m1 (n : ℕ) : n +* 1 = 1"/utf8>>, #{timeout => 300000}),
+    ?assertEqual(not_a_theorem, maps:get(reason, V2)),
+    ?assertNotEqual([], maps:get(errors, V2)),
+    ?assertNot(maps:is_key(tried, V2)).
+
+%% 2: statements about the caller's own definitions, with a context
+m2_context() ->
+    P = fun(St, Ctx) -> lean_check:prove(St, #{context => Ctx, timeout => 300000}) end,
+    V1 = P(<<"theorem lc_d (n : ℕ) : double n = n + n"/utf8>>, <<"def double (n : ℕ) : ℕ := 2 * n"/utf8>>),
+    ?assertEqual(valid, maps:get(status, V1)),
+    Drain = <<"def drain_time (level inflow outflow : ℚ) : Option ℚ :=\n"
+              "  if outflow ≤ inflow then none else some (level / (outflow - inflow))"/utf8>>,
+    V2 = P(<<"theorem lc_dt1 (l i o t : ℚ) (hl : 0 ≤ l) (h : drain_time l i o = some t) : 0 ≤ t"/utf8>>, Drain),
+    ?assertEqual(valid, maps:get(status, V2)),
+    V3 = P(<<"theorem lc_dt2 (l i o : ℚ) : drain_time l i o = none ↔ o ≤ i"/utf8>>, Drain),
+    ?assertEqual(valid, maps:get(status, V3)),
+    Interlock = <<"inductive Pump where\n  | on | off\n  deriving DecidableEq, Repr\n"
+                  "inductive Valve where\n  | opened | closed\n  deriving DecidableEq, Repr\n"
+                  "def allowed : Pump → Valve → Bool\n  | .on, .closed => false\n  | _, _ => true\n"
+                  "def interlock (p : Pump) (v : Valve) : Pump := if allowed p v then p else .off"/utf8>>,
+    V4 = P(<<"theorem lc_safe : ∀ (p : Pump) (v : Valve), allowed (interlock p v) v = true"/utf8>>, Interlock),
+    ?assertEqual(valid, maps:get(status, V4)),
+    % the context is screened like any source
+    ?assertMatch(#{reason := {forbidden, _}}, P(<<"theorem lc_x : True"/utf8>>, <<"#eval 1">>)).
+
+%% 3: deriving Fintype on an enumeration fails in Mathlib v4.36.0; the verdict says what to write instead
+m3_fintype() ->
+    V = c(<<"inductive Valve where\n  | opened | closed\n  deriving DecidableEq, Repr, Fintype\n"
+            "theorem lc_v : ∀ v : Valve, v = Valve.opened ∨ v = Valve.closed := by decide"/utf8>>),
+    ?assertEqual(invalid, maps:get(status, V)),
+    ?assert(lists:any(fun(#{use := U}) -> has(U, <<"Fintype.ofList">>) end, maps:get(hints, V))),
+    V2 = c(<<"inductive Valve where\n  | opened | closed\n  deriving DecidableEq, Repr\n"
+             "instance : Fintype Valve := Fintype.ofList [.opened, .closed] (by intro x; cases x <;> simp)\n"
+             "theorem lc_v : ∀ v : Valve, v = Valve.opened ∨ v = Valve.closed := by decide"/utf8>>),
+    ?assertEqual(valid, maps:get(status, V2)).

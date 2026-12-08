@@ -116,6 +116,19 @@ Additions requested by the eagent team (FVLLMP), for proofs written by a model i
   requests cannot approve axioms or enable `native_decide`. Started by the application setting
   `{http, #{port => P, token_file => F}}` (also `bind_address`, `max_body`, `max_clients`, `max_timeout`).
 
+## Definitions, bare propositions (0.3.0)
+
+- `prove(Statement, #{context => Source})`: definitions the statement is about (`def`, `inductive`, `structure`,
+  `instance`, helper lemmas), screened and checked together with it. With definitions in the context, tactics that
+  unfold them (`simp [f]`, `unfold f at *; split_ifs at * <;> simp_all <;> ...`) and case on their inductive types
+  (`intros; cases_type* T <;> decide`) are tried before the usual list.
+- A bare proposition (`(6000 : ℚ) / 250 = 24`) is named `lc_prop` (`named` in the verdict) and proved as a theorem.
+- The statement is elaborated once first (with `sorry`): one that Lean cannot read ends at once, `invalid`, reason
+  `not_a_theorem`, with Lean's errors and hints, instead of after every tactic.
+- Mathlib v4.36.0's `deriving Fintype` fails on enumerations (it works on structures): an invalid verdict with that
+  error carries a hint (`instance : Fintype T := Fintype.ofList [..] (by intro x; cases x <;> simp)`), and the syntax
+  notes say so.
+
 ## Untrusted input
 
 A submitted proof is untrusted: Lean can run code while it checks a file. Two lines of defence:

@@ -8,7 +8,7 @@
 %% It also finds the theorems a check must audit: the names after `theorem` and `lemma`, with the namespaces open
 %% at that point.
 -module(lean_check_screen).
--export([screen/2, theorems/1, theorem_lines/1, strip/1]).
+-export([screen/2, theorems/1, theorem_lines/1, strip/1, words/1]).
 
 -define(FORBIDDEN, [<<"#eval">>, <<"#exit">>, <<"#print">>, <<"run_cmd">>, <<"run_tac">>, <<"run_elab">>,
                     <<"run_meta">>, <<"elab">>, <<"elab_rules">>, <<"macro">>, <<"macro_rules">>, <<"syntax">>,

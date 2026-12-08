@@ -14,20 +14,30 @@ patterns() ->
       "Nat., Real., Int., Rat., Finset., List., Set., Complex., Polynomial.",
       "Lean 3 lower-case namespaces; Lean 4 capitalises them"},
      {"\\bassume\\b", "assume", "intro", "Lean 3 tactic"},
-     {"\\bcases\\s+\\S+\\s+with\\b", "cases h with a b", "obtain ⟨a, b⟩ := h (or rcases h with ⟨a, b⟩)",
+     {"\\bcases\\s+\\S+\\s+with\\s+[A-Za-z_]", "cases h with a b", "obtain ⟨a, b⟩ := h (or rcases h with ⟨a, b⟩)",
       "Lean 3 syntax for cases"},
      {"\\{\\s*(norm_num|simp|linarith|ring|exact|apply|nlinarith|positivity)", "{ tac }",
       "· tac (a focusing dot)", "Lean 3 focusing braces"},
      {"\\bat\\s+\\*\\s*⊢", "at * ⊢", "at *", "in Lean 4 * already includes the goal"}].
 
 %% the hints for a source: one per pattern found, with the line of its first occurrence
-hints(Source, _Errors) ->
-    lists:append([case re:run(Source, Re, [unicode, ucp]) of
+hints(Source, Errors) ->
+    error_hints(Errors) ++ lists:append([case re:run(Source, Re, [unicode, ucp]) of
                       {match, [{Off, _} | _]} ->
                           Line = 1 + length(binary:matches(binary:part(Source, 0, Off), <<"\n">>)),
                           [#{line => Line, found => b(F), use => b(U), why => b(W)}];
                       nomatch -> []
                   end || {Re, F, U, W} <- patterns()]).
+
+%% hints from Lean's messages: known faults of the pinned versions
+error_hints(Errors) ->
+    case [L || #{line := L, message := M} <- Errors, binary:match(M, <<"enumList">>) =/= nomatch] of
+        [L | _] ->
+            [#{line => L, found => <<"deriving Fintype">>,
+               use => b("instance : Fintype T := Fintype.ofList [T.a, T.b] (by intro x; cases x <;> simp)"),
+               why => <<"Mathlib v4.36.0's Fintype deriving handler fails on enumerations (it works on structures)">>}];
+        [] -> []
+    end.
 
 b(S) -> unicode:characters_to_binary(S).
 
@@ -43,4 +53,6 @@ notes() ->
       "- induction n with | zero => tac | succ k ih => tac\n"
       "- useful closers: norm_num, simp, ring, field_simp, linarith, nlinarith, positivity, omega, decide, exact?\n"
       "- types: (2 : ℝ), (n : ℕ); ℕ subtraction truncates at 0; division on ℕ is integer division\n"
-      "- Even n, Odd n;  n % 2 = 0;  Nat.Prime p;  |x| for abs;  x⁻¹;  Real.sqrt x;  x ^ 2\n").
+      "- Even n, Odd n;  n % 2 = 0;  Nat.Prime p;  |x| for abs;  x⁻¹;  Real.sqrt x;  x ^ 2\n"
+      "- enumerations: deriving Fintype fails here; write instance : Fintype T := Fintype.ofList [..] (by intro x;\n"
+      "  cases x <;> simp), or prove by intro x; cases x <;> decide\n").

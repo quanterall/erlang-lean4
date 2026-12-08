@@ -3,7 +3,7 @@
 %% environment has http => #{port := Port, token_file := File} (off by default).
 %%
 %%   POST /check   {"source": "...", "theorems": [..], "timeout": Ms, "isolate": bool}
-%%   POST /prove   {"statement": "...", "tactics": [..], "lemmas": [..], "per_tactic_timeout": Ms, "search_timeout": Ms,
+%%   POST /prove   {"statement": "...", "context": "...", "tactics": [..], "lemmas": [..], "per_tactic_timeout": Ms, "search_timeout": Ms,
 %%                  "timeout": Ms, "counterexample": bool}
 %%   GET  /status
 %% JSON in, the verdict as JSON out. Authorization: Bearer <token>, the token read from token_file and compared in
@@ -62,7 +62,7 @@ route(_, _, _) -> {404, #{error => <<"not found">>}}.
 call("/check", #{<<"source">> := Src} = Req) when is_binary(Src) ->
     {200, lean_check:check(Src, opts(Req, [theorems, timeout, isolate]))};
 call("/prove", #{<<"statement">> := St} = Req) when is_binary(St) ->
-    {200, lean_check:prove(St, opts(Req, [tactics, lemmas, per_tactic_timeout, search_timeout, timeout, counterexample, isolate]))};
+    {200, lean_check:prove(St, opts(Req, [context, tactics, lemmas, per_tactic_timeout, search_timeout, timeout, counterexample, isolate]))};
 call(_, _) -> {400, #{error => <<"missing source or statement">>}}.
 
 %% the allowed options, timeouts capped

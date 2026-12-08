@@ -189,34 +189,87 @@ status() -> lean_check_pool:status().
 %% and the first that proves it is the proof. A search tactic's suggestion ("Try this: exact ...") becomes the proof
 %% and is checked again on its own, so a valid verdict rests on an ordinary proof. The verdict is check/2's, with
 %% proof, source and tried => [#{tactic, result, ms}]; when nothing proves it: invalid, reason no_proof_found.
-%% Opts: tactics => [..] (from the allowed set only), lemmas => [Term] (hint terms, e.g. <<"sq_nonneg (x - 3)">>: then
+%% A bare proposition ("(6000 : ℚ) / 250 = 24") is named lc_prop (named => <<"lc_prop">> in the verdict). A
+%% statement Lean cannot elaborate ends at once: invalid, reason not_a_theorem, with Lean's errors.
+%% Opts: context => Source (definitions the statement is about: def, inductive, structure, instance, helper lemmas,
+%% screened and checked with it; with definitions, tactics that unfold them, split their ifs and case on their
+%% inductive types are tried first), tactics => [..] (from the allowed set only), lemmas => [Term] (hint terms, e.g. <<"sq_nonneg (x - 3)">>: then
 %% nlinarith, linarith and simp are also tried with them), per_tactic_timeout (default 20000), search_timeout (exact?,
 %% apply?; default 90000), timeout (default 120000; with exact? in the list it may need 180000), counterexample => true (when
 %% nothing proves it, Mathlib's plausible looks for a counterexample: counterexample => <<"x := 1/2">>; the verdict
 %% stays invalid), and check/2's options.
 prove(Statement0, Opts) ->
-    Statement = string:trim(unicode:characters_to_binary(Statement0)),
     T0 = erlang:monotonic_time(millisecond),
+    Context = string:trim(unicode:characters_to_binary(maps:get(context, Opts, <<>>))),
+    Statement1 = string:trim(unicode:characters_to_binary(Statement0)),
+    % a bare proposition, "(6000 : ℚ) / 250 = 24", is named: theorem lc_prop : (6000 : ℚ) / 250 = 24
+    {Statement, Wrapped} = case lean_check_screen:theorems(Statement1) of
+                               [] -> {<<"theorem lc_prop : ", Statement1/binary>>, true};
+                               _ -> {Statement1, false}
+                           end,
     Lemmas = [to_bin(L) || L <- maps:get(lemmas, Opts, [])],
     Tactics0 = [to_bin(T) || T <- maps:get(tactics, Opts, ?DEFAULT_TACTICS)],
     % with lemmas (hint terms such as sq_nonneg (x - 3)): nlinarith, linarith and simp with them, before the search
-    Tactics = case Lemmas of
-                  [] -> Tactics0;
-                  _ ->
-                      L = iolist_to_binary(lists:join(<<", ">>, Lemmas)),
-                      With = [<<"nlinarith [", L/binary, "]">>, <<"intros; nlinarith [", L/binary, "]">>,
-                              <<"linarith [", L/binary, "]">>, <<"simp [", L/binary, "]">>],
-                      {Before, After} = lists:splitwith(fun(T) -> not lists:member(T, ?SEARCH) end, Tactics0),
-                      Before ++ With ++ After
-              end,
+    Tactics1 = case Lemmas of
+                   [] -> Tactics0;
+                   _ ->
+                       L = iolist_to_binary(lists:join(<<", ">>, Lemmas)),
+                       With = [<<"nlinarith [", L/binary, "]">>, <<"intros; nlinarith [", L/binary, "]">>,
+                               <<"linarith [", L/binary, "]">>, <<"simp [", L/binary, "]">>],
+                       {Before, After} = lists:splitwith(fun(T) -> not lists:member(T, ?SEARCH) end, Tactics0),
+                       Before ++ With ++ After
+               end,
+    % with a context: first the tactics for its definitions (unfolding them, splitting their ifs, cases over its
+    % inductive types)
+    Tactics = context_tactics(Context, maps:is_key(tactics, Opts)) ++ Tactics1,
     case {binary:match(Statement, <<":=">>), [T || T <- Tactics0, not lists:member(T, ?ALLOWED_TACTICS)]} of
         {{_, _}, _} -> verdict(invalid, statement_has_proof, [], [], T0);
         {_, [Bad | _]} -> verdict(invalid, {tactic_not_allowed, Bad}, [], [], T0);
         {nomatch, []} ->
-            case lean_check_screen:screen(Statement, Opts) of
-                {error, Why} -> verdict(invalid, Why, [], [], T0);
-                ok -> attempt(Statement, Tactics, Opts, T0, [])
+            Full = case Context of <<>> -> Statement; _ -> <<Context/binary, "\n\n", Statement/binary>> end,
+            Name = lists:last(lean_check_screen:theorems(Full)),
+            O = Opts#{theorems => [Name]},
+            case {lean_check_screen:screen(Full, Opts), lean_check_screen:theorems(Statement)} of
+                {{error, Why}, _} -> verdict(invalid, Why, [], [], T0);
+                {ok, [_, _ | _]} -> verdict(invalid, more_than_one_theorem, [], [], T0);
+                {ok, [_]} ->
+                    % the statement (and context) elaborated once, with sorry: a statement Lean cannot read ends
+                    % here, with Lean's errors, instead of after every tactic
+                    Pre = check(<<Full/binary, " := by\n  sorry">>, (maps:without([tactics], O))#{timeout => maps:get(per_tactic_timeout, Opts, 20000)}),
+                    V = case maps:get(reason, Pre) of
+                            sorry -> attempt(Full, Tactics, O, T0, []);
+                            errors -> (maps:with([errors, goals, hints, theorems], Pre))#{status => invalid,
+                                          reason => not_a_theorem, elapsed_ms => erlang:monotonic_time(millisecond) - T0};
+                            _ -> Pre#{elapsed_ms => erlang:monotonic_time(millisecond) - T0}
+                        end,
+                    case Wrapped of
+                        true -> V#{named => Name};
+                        false -> V
+                    end
             end
+    end.
+
+%% tactics for a statement about the context's definitions: Ds the names after def/abbrev, Is after inductive
+%% (cases over every variable of those types); none when the caller gave its own tactics
+context_tactics(<<>>, _) -> [];
+context_tactics(_, true) -> [];
+context_tactics(Context, false) ->
+    Ws = lean_check_screen:words(lean_check_screen:strip(Context)),
+    After = fun(Ks) -> lists:usort([N || {K, N} <- lists:zip(lists:droplast(Ws), tl(Ws)), lists:member(K, Ks)]) end,
+    Ds = iolist_to_binary(lists:join(<<" ">>, After([<<"def">>, <<"abbrev">>]))),
+    DsC = iolist_to_binary(lists:join(<<", ">>, After([<<"def">>, <<"abbrev">>]))),
+    Is = iolist_to_binary(lists:join(<<" ">>, After([<<"inductive">>]))),
+    Close = <<"first | rfl | decide | linarith | nlinarith | positivity | (apply div_nonneg <;> linarith) | omega | aesop">>,
+    case Ds of
+        <<>> -> [];
+        _ -> [<<"simp [", DsC/binary, "]">>,
+              <<"simp [", DsC/binary, "] <;> omega">>,
+              <<"unfold ", Ds/binary, " at *; split_ifs at * <;> simp_all <;> (try subst_vars) <;> ", Close/binary>>]
+    end ++
+    case Is of
+        <<>> -> [];
+        _ -> [<<"intros; cases_type* ", Is/binary, " <;> decide">>] ++
+             [<<"intros; cases_type* ", Is/binary, " <;> simp_all [", DsC/binary, "]">> || Ds =/= <<>>]
     end.
 
 attempt(Statement, [], Opts, T0, Tried) ->
