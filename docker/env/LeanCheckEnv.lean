@@ -2,3 +2,4 @@
 -- certificates for polynomial identities: LeanCheckEnv/PolyCert.lean).
 import Mathlib
 import LeanCheckEnv.PolyCert
+import LeanCheckEnv.PolyCert2

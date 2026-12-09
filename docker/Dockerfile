@@ -22,7 +22,7 @@ RUN cd /env && lake update 2>&1 | tail -2 && lake exe cache get 2>&1 | tail -3 \
 # lean-check's own Lean library (PqcfCert), built and proof-checked here; the build must produce its .olean files
 COPY env/LeanCheckEnv.lean /env/
 COPY env/LeanCheckEnv /env/LeanCheckEnv
-RUN cd /env && lake build 2>&1 | tail -3 && test -f .lake/build/lib/lean/LeanCheckEnv/PolyCert.olean \
+RUN cd /env && lake build 2>&1 | tail -3 && test -f .lake/build/lib/lean/LeanCheckEnv/PolyCert.olean && test -f .lake/build/lib/lean/LeanCheckEnv/PolyCert2.olean \
  && test -f .lake/build/lib/lean/LeanCheckEnv.olean
 WORKDIR /env
 CMD ["lake", "env", "/repl/.lake/build/bin/repl"]

@@ -1,6 +1,6 @@
 {application, lean_check,
  [{description, "Lean 4 proof checking for Erlang: a supervised pool of Lean REPL workers with Mathlib"},
-  {vsn, "0.3.0"},
+  {vsn, "0.4.0"},
   {registered, [lean_check_sup, lean_check_pool]},
   {mod, {lean_check_app, []}},
   {applications, [kernel, stdlib, crypto, inets]},

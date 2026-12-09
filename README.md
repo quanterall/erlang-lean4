@@ -129,6 +129,15 @@ Additions requested by the eagent team (FVLLMP), for proofs written by a model i
   error carries a hint (`instance : Fintype T := Fintype.ofList [..] (by intro x; cases x <;> simp)`), and the syntax
   notes say so.
 
+## Certificates that stay small (0.4.0)
+
+`PqcfCert.cert2` (in `docker/env/LeanCheckEnv/PolyCert2.lean`) is a second reflective normaliser for polynomial
+identities. It keeps every intermediate result sorted and merged: sums merge sorted term lists, products are sums of
+shifted copies, and powers are normalised step by step. Each step's soundness is proved once. The first normaliser
+(`cert`) expands everything and sorts once at the end, so a power of a sum, (a + b)^k, produces 2^k unmerged terms. The
+SO(32) trace identities (480 roots, sixth powers in 16 variables) exceeded the kernel's recursion with `cert`; with
+`cert2` they take 33 s. Use: `PqcfCert.cert2 _ _ (by decide +kernel) ρ`.
+
 ## Untrusted input
 
 A submitted proof is untrusted: Lean can run code while it checks a file. Two lines of defence:
