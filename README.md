@@ -138,6 +138,13 @@ shifted copies, and powers are normalised step by step. Each step's soundness is
 SO(32) trace identities (480 roots, sixth powers in 16 variables) exceeded the kernel's recursion with `cert`; with
 `cert2` they take 33 s. Use: `PqcfCert.cert2 _ _ (by decide +kernel) ρ`.
 
+0.4.1 multiplies powers with the base on the left (`pow2 p (k+1) = mul2 p (pow2 p k)`): each step merges a few
+shifted copies of the running power instead of one copy per term of it. SO(32) now takes 26 s.
+
+The limit is the length of a single normal form, because merging recurses once per term. A sixth power of a sum of
+eight variables, 1716 monomials, overflows the kernel's recursion. Such identities have to be split by their
+structure; for example, PQCF's zonal certificate proves one term for every degree and sums the terms by induction.
+
 ## Untrusted input
 
 A submitted proof is untrusted: Lean can run code while it checks a file. Two lines of defence:

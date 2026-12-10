@@ -10,7 +10,7 @@ kernel. `norm2` keeps every intermediate result sorted and merged:
 - sums: `addF` merges two sorted term lists, combining equal monomials (linear time);
 - products: Σ over the terms s of the first factor of (s × the second factor), each a sorted list (multiplying by
   one monomial keeps the order), merged with `addF`;
-- powers: repeated products, each one normalised.
+- powers: repeated products by the base, each one normalised (the small factor drives the product).
 
 Only soundness is needed for a certificate (equal normal forms give equal values), and every step is sound whatever
 the fuel: when `addF`'s fuel runs out it falls back to concatenation. The final `norm`'s sort and merge make the form
@@ -73,13 +73,15 @@ theorem evalL_mul2 (ρ : ℕ → R) : ∀ a b : List Term, evalL ρ (mul2 a b) =
       simp only [evalL, List.map_cons, List.sum_cons]
       ring
 
+/-- powers, the base (usually the smaller list) on the left of each product: mul2 runs over its terms, merging
+shifted copies of the running power -/
 def pow2 (p : List Term) : ℕ → List Term
   | 0 => [(1, [])]
-  | k + 1 => mul2 (pow2 p k) p
+  | k + 1 => mul2 p (pow2 p k)
 
 theorem evalL_pow2 (ρ : ℕ → R) (p : List Term) : ∀ k : ℕ, evalL ρ (pow2 p k) = evalL ρ p ^ k
   | 0 => by simp [pow2, evalL, evalT, evalMono]
-  | k + 1 => by rw [pow2, evalL_mul2, evalL_pow2 ρ p k, pow_succ]
+  | k + 1 => by rw [pow2, evalL_mul2, evalL_pow2 ρ p k, pow_succ']
 
 /-- the expansion with every intermediate result merged -/
 def expand2 : E → List Term
